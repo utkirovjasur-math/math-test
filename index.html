@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Math Test</title>
+<meta name="claude:search" content="Math Test: matematika testlari ilovasi. O’quvchi mavzuni tanlab testni yechadi va to’g’ri javoblarni ko’radi, ustoz mavzu va testlarni qo’shadi yoki fayldan import qiladi. Kirish va ro’yxatdan o’tish oynasi bor.">
+
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#f6f7fb;--card:#fff;--tx:#1b1f2a;--mut:#6a7185;--pri:#3b5bdb;--ok:#2b9348;--bad:#d62839;--bd:#dde1ec}
@@ -29,6 +31,8 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-
 .back{background:none;border:0;color:var(--pri);font-size:15px;cursor:pointer;padding:0;margin-bottom:8px}
 .err{color:var(--bad);margin:0 0 10px}
 [hidden]{display:none!important}
+.q{white-space:pre-line}
+.ok{color:var(--ok)}
 </style>
 </head>
 <body>
@@ -66,6 +70,11 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-
     <select id="qCor"><option value="0">To‘g‘ri javob: A</option><option value="1">To‘g‘ri javob: B</option><option value="2">To‘g‘ri javob: C</option><option value="3">To‘g‘ri javob: D</option></select>
     <p class="err" id="qErr" hidden>Savol va 4 ta variantni to‘ldiring</p>
     <button class="btn" id="qAdd">Testni saqlash</button></div>
+  <div class="card"><h2>Testlarni import qilish</h2>
+    <p class="s" style="margin-bottom:10px">Tayyor test faylini (.json) tanlang, mavzu va savollar bir yo‘la qo‘shiladi.</p>
+    <input id="impFile" type="file" accept=".json,application/json">
+    <p id="impMsg" class="s" hidden></p>
+    <button class="btn" id="impBtn">Import qilish</button></div>
   <div class="card"><h2>Mavzudagi testlar</h2><div id="qList"></div>
     <button class="btn d" id="delTopic" style="margin-top:10px">Mavzuni o‘chirish</button></div>
 </section>
@@ -87,7 +96,7 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,getDocs,addDoc,deleteDoc,doc,getDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,getDocs,addDoc,deleteDoc,doc,getDoc,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app=initializeApp({
   apiKey:"AIzaSyD4gyvnyGVxdlhauMmiXBQ--Bg4aL1haAg",
@@ -168,6 +177,31 @@ $("delTopic").onclick=async e=>{
   for(const d of sn.docs)await deleteDoc(d.ref);
   await deleteDoc(doc(db,"topics",tid));
   delete b.dataset.s;b.textContent="Mavzuni o‘chirish";fillTeacher();
+};
+
+
+// ---- Import
+$("impBtn").onclick=async()=>{
+  const msg=$("impMsg"),f=$("impFile").files[0];
+  const say=(t,bad)=>{msg.hidden=false;msg.textContent=t;msg.style.color=bad?"var(--bad)":"var(--ok)"};
+  if(!f){say("Avval faylni tanlang",true);return}
+  let d;
+  try{d=JSON.parse(await f.text())}catch(e){say("Fayl o‘qib bo‘lmadi",true);return}
+  const qs=d.questions;
+  if(!d.topic||!Array.isArray(qs)||!qs.length||qs.some(x=>!x.q||!Array.isArray(x.o)||x.o.length!==4||!(x.a>=0&&x.a<4))){say("Fayl formati noto‘g‘ri",true);return}
+  if(topics.some(t=>t.name===d.topic)){say("‘"+d.topic+"’ mavzusi allaqachon bor. Avval uni o‘chiring.",true);return}
+  $("impBtn").disabled=true;say("Yuklanmoqda…");
+  try{
+    const tref=await addDoc(collection(db,"topics"),{name:d.topic,created:serverTimestamp()});
+    for(let i=0;i<qs.length;i+=400){
+      const b=writeBatch(db);
+      qs.slice(i,i+400).forEach(x=>b.set(doc(collection(db,"topics",tref.id,"questions")),{q:x.q,o:x.o,a:x.a}));
+      await b.commit();
+    }
+    say("Tayyor: "+qs.length+" ta test qo‘shildi");
+    $("impFile").value="";await fillTeacher();
+  }catch(e){say(ERR[e.code]||e.message,true)}
+  $("impBtn").disabled=false;
 };
 
 // ---- Quiz
