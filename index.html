@@ -49,6 +49,24 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-
   </div>
 </section>
 
+<section id="regPage" hidden>
+  <button class="back" id="regBack">← Orqaga</button>
+  <h1>Ro‘yxatdan o‘tish</h1>
+  <div class="card">
+    <h2>Shaxsiy ma‘lumotlar</h2>
+    <input id="rF" placeholder="Familiya" autocomplete="family-name">
+    <input id="rI" placeholder="Ism" autocomplete="given-name">
+    <input id="rT" type="tel" placeholder="Telefon: +998 90 123 45 67" autocomplete="tel">
+    <h2>Tug‘ilgan sana (kun, oy, yil)</h2>
+    <input id="rD" type="date">
+    <h2>Kirish ma‘lumotlari</h2>
+    <input id="rE" type="email" placeholder="Gmail" autocomplete="email">
+    <input id="rP" type="password" placeholder="Parol (kamida 6 ta belgi)" autocomplete="new-password">
+    <p class="err" id="rErr" hidden></p>
+    <button class="btn" id="regGo">Ro‘yxatdan o‘tish</button>
+  </div>
+</section>
+
 <section id="home" hidden>
   <h1>Mavzular</h1>
   <p class="s" id="who"></p>
@@ -96,7 +114,7 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,collection,getDocs,addDoc,deleteDoc,doc,getDoc,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,collection,getDocs,addDoc,deleteDoc,doc,getDoc,serverTimestamp,writeBatch,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app=initializeApp({
   apiKey:"AIzaSyD4gyvnyGVxdlhauMmiXBQ--Bg4aL1haAg",
@@ -110,25 +128,44 @@ const auth=getAuth(app),db=getFirestore(app);
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const L="ABCD";
-const show=id=>{["auth","home","teacher","quiz","res"].forEach(s=>$(s).hidden=s!==id);window.scrollTo(0,0)};
+const show=id=>{["auth","regPage","home","teacher","quiz","res"].forEach(s=>$(s).hidden=s!==id);window.scrollTo(0,0)};
 const ERR={"auth/invalid-credential":"Email yoki parol noto‘g‘ri","auth/email-already-in-use":"Bu email band","auth/weak-password":"Parol kamida 6 ta belgi bo‘lsin","auth/invalid-email":"Email noto‘g‘ri","permission-denied":"Ruxsat yo‘q"};
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 
-let user=null,isAdmin=false,topics=[];
+let user=null,isAdmin=false,topics=[],pendingName=null;
 
 onAuthStateChanged(auth,async u=>{
   user=u;
   if(!u){isAdmin=false;show("auth");return}
   try{isAdmin=(await getDoc(doc(db,"admins",u.uid))).exists()}catch(e){isAdmin=false}
-  $("who").textContent=u.email+(isAdmin?" (ustoz)":"");
+  let nm=pendingName||u.email;
+  if(!pendingName){try{const pr=await getDoc(doc(db,"users",u.uid));if(pr.exists())nm=pr.data().ism+" "+pr.data().familiya}catch(e){}}
+  $("who").textContent=nm+(isAdmin?" (ustoz)":"");
   $("toT").hidden=!isAdmin;
   await loadTopics();show("home");
 });
 
 const authErr=e=>{$("aerr").textContent=ERR[e.code]||e.message;$("aerr").hidden=false};
 $("login").onclick=()=>{$("aerr").hidden=true;signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value).catch(authErr)};
-$("reg").onclick=()=>{$("aerr").hidden=true;createUserWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value).catch(authErr)};
-$("out").onclick=()=>signOut(auth);
+$("reg").onclick=()=>{$("aerr").hidden=true;show("regPage")};
+$("regBack").onclick=()=>show("auth");
+$("rD").max=new Date().toISOString().slice(0,10);
+$("regGo").onclick=async()=>{
+  const e=$("rErr"),say=t=>{e.textContent=t;e.hidden=false};
+  const f=$("rF").value.trim(),i=$("rI").value.trim(),tel=$("rT").value.replace(/\D/g,""),dt=$("rD").value,em=$("rE").value.trim(),pw=$("rP").value;
+  if(!f||!i)return say("Familiya va ismni kiriting");
+  if(!(tel.length===9||(tel.length===12&&tel.startsWith("998"))))return say("Telefon raqam noto‘g‘ri");
+  if(!dt)return say("Tug‘ilgan sanani tanlang");
+  if(!em||!pw)return say("Email va parolni kiriting");
+  e.hidden=true;$("regGo").disabled=true;pendingName=i+" "+f;
+  try{
+    const c=await createUserWithEmailAndPassword(auth,em,pw);
+    await setDoc(doc(db,"users",c.user.uid),{familiya:f,ism:i,telefon:"+998"+tel.slice(-9),tugilgan:dt,email:em,created:serverTimestamp()});
+    $("who").textContent=pendingName;
+  }catch(x){pendingName=null;say(ERR[x.code]||x.message)}
+  $("regGo").disabled=false;
+};
+$("out").onclick=()=>{pendingName=null;signOut(auth)};
 
 async function loadTopics(){
   const box=$("topicList");box.innerHTML='<p class="s">Yuklanmoqda…</p>';
