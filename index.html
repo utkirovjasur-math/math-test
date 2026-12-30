@@ -39,9 +39,9 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--bd);border-
 <main>
 <section id="auth">
   <h1>Math Test</h1>
-  <p class="s">Kirish yoki ro‘yxatdan o‘tish</p>
+  <p class="s">Gmail yoki telefon raqam va parol bilan kiring</p>
   <div class="card">
-    <input id="em" type="email" placeholder="Email" autocomplete="email">
+    <input id="em" type="text" placeholder="Gmail yoki telefon raqam" autocomplete="username">
     <input id="pw" type="password" placeholder="Parol (kamida 6 ta belgi)" autocomplete="current-password">
     <p class="err" id="aerr" hidden></p>
     <button class="btn" id="login">Kirish</button>
@@ -146,7 +146,21 @@ onAuthStateChanged(auth,async u=>{
 });
 
 const authErr=e=>{$("aerr").textContent=ERR[e.code]||e.message;$("aerr").hidden=false};
-$("login").onclick=()=>{$("aerr").hidden=true;signInWithEmailAndPassword(auth,$("em").value.trim(),$("pw").value).catch(authErr)};
+$("login").onclick=async()=>{
+  $("aerr").hidden=true;
+  const v=$("em").value.trim(),pw=$("pw").value;
+  let email=v;
+  try{
+    if(!v.includes("@")){
+      const d=v.replace(/\D/g,"");
+      if(!(d.length===9||(d.length===12&&d.startsWith("998"))))return authErr({message:"Gmail yoki telefon raqamni to‘g‘ri kiriting"});
+      const ph=await getDoc(doc(db,"phones","+998"+d.slice(-9)));
+      if(!ph.exists())return authErr({message:"Bu raqam ro‘yxatdan o‘tmagan"});
+      email=ph.data().email;
+    }
+    await signInWithEmailAndPassword(auth,email,pw);
+  }catch(e){authErr(e)}
+};
 $("reg").onclick=()=>{$("aerr").hidden=true;show("regPage")};
 $("regBack").onclick=()=>show("auth");
 $("rD").max=new Date().toISOString().slice(0,10);
@@ -158,9 +172,12 @@ $("regGo").onclick=async()=>{
   if(!dt)return say("Tug‘ilgan sanani tanlang");
   if(!em||!pw)return say("Email va parolni kiriting");
   e.hidden=true;$("regGo").disabled=true;pendingName=i+" "+f;
+  const ph="+998"+tel.slice(-9);
   try{
+    if((await getDoc(doc(db,"phones",ph))).exists()){pendingName=null;$("regGo").disabled=false;return say("Bu telefon raqam allaqachon ro‘yxatdan o‘tgan")}
     const c=await createUserWithEmailAndPassword(auth,em,pw);
-    await setDoc(doc(db,"users",c.user.uid),{familiya:f,ism:i,telefon:"+998"+tel.slice(-9),tugilgan:dt,email:em,created:serverTimestamp()});
+    await setDoc(doc(db,"phones",ph),{email:c.user.email,uid:c.user.uid});
+    await setDoc(doc(db,"users",c.user.uid),{familiya:f,ism:i,telefon:ph,tugilgan:dt,email:c.user.email,created:serverTimestamp()});
     $("who").textContent=pendingName;
   }catch(x){pendingName=null;say(ERR[x.code]||x.message)}
   $("regGo").disabled=false;
